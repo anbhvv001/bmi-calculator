@@ -1,1 +1,247 @@
-Add bmi Calculator 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMI Calculator</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 16px; background: #eef1f5; color: #111; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 440px; margin: auto; background: #fff; padding: 20px; border: 2px solid #222; border-radius: 12px; }
+  h1 { margin: 0 0 12px; font-size: 1.5rem; }
+  fieldset { border: 0; padding: 0; margin: 0 0 14px; }
+  legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
+  .toggle { display: flex; gap: 8px; }
+  .toggle label { flex: 1; display: flex; gap: 6px; justify-content: center; padding: 10px; border: 2px solid #222; border-radius: 8px; cursor: pointer; }
+  .toggle label:has(:checked) { background: #111; color: #fff; }
+  .toggle label:focus-within, input:focus-visible, button:focus-visible { outline: 3px solid #005fcc; outline-offset: 2px; }
+  .row { display: flex; gap: 10px; }
+  .field { flex: 1; margin-bottom: 12px; min-width: 0; }
+  .field label { display: block; font-weight: 600; }
+  input[type=text] { width: 100%; padding: 10px; font: inherit; border: 2px solid #444; border-radius: 8px; }
+  input[aria-invalid=true] { border-color: #a00000; background: #fff4f4; }
+  .error { display: block; color: #a00000; font-weight: 600; font-size: .875rem; }
+  button { width: 100%; padding: 12px; font: inherit; font-weight: 700; color: #fff; background: #111; border: 0; border-radius: 8px; cursor: pointer; }
+  #result { margin-top: 16px; padding: 14px; border: 2px solid #222; border-radius: 10px; }
+  #value { font-size: 2.5rem; font-weight: 800; margin-right: 10px; }
+  #badge { display: inline-block; padding: 4px 12px; border-radius: 99px; color: #fff; font-weight: 700; vertical-align: super; }
+  .scale { position: relative; margin: 14px 0 4px; }
+  .bar { display: flex; height: 16px; }
+  .bar span:nth-child(1) { width: 14%; background: #0b4f9c; }
+  .bar span:nth-child(2) { width: 26%; background: #14632b; }
+  .bar span:nth-child(3) { width: 20%; background: #7a4b00; }
+  .bar span:nth-child(4) { width: 40%; background: #9b1c1c; }
+  #marker { position: absolute; top: -5px; width: 6px; height: 26px; margin-left: -3px; background: #000; border: 1px solid #fff; }
+  .ticks { position: relative; height: 1.4em; font-size: .75rem; }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  .note { font-size: .85rem; color: #222; margin-bottom: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BMI Calculator</h1>
+  <form id="form" novalidate>
+    <fieldset>
+      <legend>Units</legend>
+      <div class="toggle">
+        <label><input type="radio" name="unit" value="metric" checked> Metric</label>
+        <label><input type="radio" name="unit" value="imperial"> Imperial</label>
+      </div>
+    </fieldset>
+
+    <div id="metricHeight" class="field">
+      <label for="cm">Height (cm)</label>
+      <input type="text" inputmode="decimal" id="cm" aria-describedby="cm-error">
+      <span class="error" id="cm-error" aria-live="polite"></span>
+    </div>
+
+    <div id="imperialHeight" class="row" hidden>
+      <div class="field">
+        <label for="ft">Height (ft)</label>
+        <input type="text" inputmode="numeric" id="ft" aria-describedby="ft-error">
+        <span class="error" id="ft-error" aria-live="polite"></span>
+      </div>
+      <div class="field">
+        <label for="inch">Inches (in)</label>
+        <input type="text" inputmode="decimal" id="inch" aria-describedby="inch-error">
+        <span class="error" id="inch-error" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="weight" id="weightLabel">Weight (kg)</label>
+      <input type="text" inputmode="decimal" id="weight" aria-describedby="weight-error">
+      <span class="error" id="weight-error" aria-live="polite"></span>
+    </div>
+
+    <button type="submit">Calculate BMI</button>
+  </form>
+
+  <section id="result" aria-live="polite" hidden>
+    <div><span id="value"></span><span id="badge"></span></div>
+    <div id="range"></div>
+    <div class="scale" id="scale" role="img">
+      <div class="bar"><span></span><span></span><span></span><span></span></div>
+      <div id="marker"></div>
+    </div>
+    <div class="ticks" aria-hidden="true">
+      <span style="left:14%">18.5</span><span style="left:40%">25</span><span style="left:60%">30</span>
+    </div>
+    <div class="note">Underweight · Normal · Overweight · Obese (scale shows 15–40)</div>
+  </section>
+
+  <p class="note">BMI does not measure body fat directly. These standard adult cutoffs are not meant for children or teens, and can misclassify highly muscular athletes.</p>
+</main>
+
+<script>
+(() => {
+  const CM_PER_IN = 2.54, KG_PER_LB = 0.45359237;
+  const $ = id => document.getElementById(id);
+  const fields = ['cm', 'ft', 'inch', 'weight'];
+  let unit = 'metric';
+  // Unrounded values kept across unit switches to prevent rounding drift
+  let exact = { cm: null, kg: null };
+
+  function setError(id, message) {
+    $(id + '-error').textContent = message;
+    $(id).setAttribute('aria-invalid', message ? 'true' : 'false');
+  }
+
+  function clearErrors() {
+    fields.forEach(id => setError(id, ''));
+  }
+
+  function read(id, name, allowZero) {
+    const text = $(id).value.trim();
+    const n = Number(text);
+    let message = '';
+    if (!text) message = `Enter ${name}.`;
+    else if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(text)) message = 'Use numbers only, such as 68.5.';
+    else if (text.startsWith('-')) message = 'Negative numbers are not allowed.';
+    else if (n === 0 && !allowZero) message = 'Must be greater than 0.';
+    setError(id, message);
+    return message ? null : n;
+  }
+
+  function getHeightCm() {
+    if (exact.cm !== null) return exact.cm;
+    let cm, target;
+    if (unit === 'metric') {
+      cm = read('cm', 'your height');
+      target = 'cm';
+      if (cm === null) return null;
+    } else {
+      const ft = read('ft', 'feet', true);
+      const inch = read('inch', 'inches (0 if none)', true);
+      if (ft !== null && !Number.isInteger(ft)) {
+        setError('ft', 'Use whole feet; put the rest in inches.');
+        return null;
+      }
+      if (inch !== null && inch >= 12) {
+        setError('inch', 'Inches must be from 0 to under 12.');
+        return null;
+      }
+      if (ft === null || inch === null) return null;
+      cm = (ft * 12 + inch) * CM_PER_IN;
+      target = 'ft';
+    }
+    if (cm < 50 || cm > 300) {
+      setError(target, unit === 'metric'
+        ? 'Height must be 50–300 cm.'
+        : 'Total height must be 50–300 cm (about 1 ft 7.7 in to 9 ft 10 in).');
+      return null;
+    }
+    return cm;
+  }
+
+  function getWeightKg() {
+    if (exact.kg !== null) return exact.kg;
+    const n = read('weight', 'your weight');
+    if (n === null) return null;
+    const kg = unit === 'metric' ? n : n * KG_PER_LB;
+    if (kg < 2 || kg > 500) {
+      setError('weight', unit === 'metric'
+        ? 'Weight must be 2–500 kg.'
+        : 'Weight must be about 4.5–1102 lb.');
+      return null;
+    }
+    return kg;
+  }
+
+  function calculate() {
+    clearErrors();
+    const cm = getHeightCm();
+    const kg = getWeightKg();
+    if (cm === null || kg === null) {
+      $('result').hidden = true;
+      return false;
+    }
+    const m2 = (cm / 100) ** 2;
+    const bmi = Math.round((kg / m2) * 10) / 10;
+    const [label, color] =
+      bmi < 18.5 ? ['Underweight', '#0b4f9c'] :
+      bmi < 25 ? ['Normal', '#14632b'] :
+      bmi < 30 ? ['Overweight', '#7a4b00'] : ['Obese', '#9b1c1c'];
+    const factor = unit === 'metric' ? 1 : 1 / KG_PER_LB;
+    const suffix = unit === 'metric' ? 'kg' : 'lb';
+    const low = (18.5 * m2 * factor).toFixed(1);
+    const high = (24.9 * m2 * factor).toFixed(1);
+
+    $('value').textContent = bmi.toFixed(1);
+    $('badge').textContent = label;
+    $('badge').style.background = color;
+    $('range').textContent = `Healthy weight range for your height: ${low}–${high} ${suffix}`;
+    $('marker').style.left = Math.min(100, Math.max(0, (bmi - 15) / 25 * 100)) + '%';
+    $('scale').setAttribute('aria-label', `BMI ${bmi.toFixed(1)}, ${label}, on a scale of 15 to 40`);
+    $('result').hidden = false;
+    return true;
+  }
+
+  function switchUnit(next) {
+    const hadResult = !$('result').hidden;
+    const cm = getHeightCm();
+    const kg = getWeightKg();
+    unit = next;
+    exact = { cm, kg };
+    fields.forEach(id => $(id).value = '');
+    clearErrors();
+
+    const metric = unit === 'metric';
+    $('metricHeight').hidden = !metric;
+    $('imperialHeight').hidden = metric;
+    $('weightLabel').textContent = `Weight (${metric ? 'kg' : 'lb'})`;
+
+    if (cm !== null) {
+      if (metric) {
+        $('cm').value = +cm.toFixed(1);
+      } else {
+        const inches = Math.round(cm / CM_PER_IN * 10) / 10;
+        $('ft').value = Math.floor(inches / 12);
+        $('inch').value = +(inches % 12).toFixed(1);
+      }
+    }
+    if (kg !== null) $('weight').value = +(metric ? kg : kg / KG_PER_LB).toFixed(1);
+
+    $('result').hidden = true;
+    if (hadResult) calculate();
+  }
+
+  document.querySelectorAll('input[name=unit]').forEach(radio =>
+    radio.addEventListener('change', () => switchUnit(radio.value)));
+
+  fields.forEach(id => $(id).addEventListener('input', () => {
+    exact[id === 'weight' ? 'kg' : 'cm'] = null;
+    setError(id, '');
+    if (id === 'inch') setError('ft', '');
+    $('result').hidden = true;
+  }));
+
+  $('form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!calculate()) document.querySelector('[aria-invalid=true]')?.focus();
+  });
+})();
+</script>
+</body>
+</html>
